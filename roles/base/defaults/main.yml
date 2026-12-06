@@ -1,0 +1,31 @@
+---
+# INFO: Default timezone
+
+baseline_timezone: "Europe/London"
+
+# INFO: Common packages installed on all systems
+
+baseline_packages:
+  - vim
+  - curl
+  - git
+  - htop
+  - tree
+  - unzip
+  - jq
+  - net-tools
+  - dnsutils
+  - qemu-guest-agent
+  - fail2ban
+  - unattended-upgrades
+
+# INFO: Configure unattended upgrades
+
+baseline_automatic_reboot: true
+baseline_automatic_reboot_time: "03:00"
+
+# INFO: fail2ban defaults
+
+fail2ban_bantime: "24h"
+fail2ban_findtime: "10m"
+fail2ban_maxretry: 5

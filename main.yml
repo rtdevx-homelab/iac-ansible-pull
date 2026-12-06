@@ -1,0 +1,20 @@
+---
+- hosts: localhost
+  connection: local
+
+  roles:
+    - base
+
+#- hosts: localhost
+#  connection: local
+
+#  roles:
+#    - role: docker
+#      when: ansible_hostname is match("srv-swrm-.*")
+
+#- hosts: localhost
+#  connection: local
+
+#  roles:
+#    - role: docker-swarm-manager
+#      when: ansible_hostname is match("srv-swrm-mgr.*")

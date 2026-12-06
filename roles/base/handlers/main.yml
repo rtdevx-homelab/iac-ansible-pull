@@ -1,0 +1,8 @@
+---
+# INFO: Restart fail2ban
+
+- name: restart fail2ban
+  become: true
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: restarted

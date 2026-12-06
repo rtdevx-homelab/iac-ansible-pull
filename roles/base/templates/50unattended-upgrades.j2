@@ -1,0 +1,5 @@
+"${distro_id}:${distro_codename}";
+"${distro_id}:${distro_codename}-security";
+
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if baseline_automatic_reboot else 'false' }}";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ baseline_automatic_reboot_time }}";
