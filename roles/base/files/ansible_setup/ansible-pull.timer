@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ansible-pull hourly
+
+[Timer]
+OnBootSec=30m
+OnUnitActiveSec=1h
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target
