@@ -124,7 +124,29 @@ install -d \
     -o "${AUTOMATION_USER}" \
     -g "${AUTOMATION_USER}" \
     -m 0755 \
+    "${ANSIBLE_HOME}/.ansible"
+
+install -d \
+    -o "${AUTOMATION_USER}" \
+    -g "${AUTOMATION_USER}" \
+    -m 0755 \
     "${ANSIBLE_DIR}"
+
+install -d \
+    -o "${AUTOMATION_USER}" \
+    -g "${AUTOMATION_USER}" \
+    -m 0700 \
+    "${ANSIBLE_HOME}/.ansible/tmp"
+
+# INFO: Validate permissions
+
+if ! runuser -u "${AUTOMATION_USER}" -- \
+    test -w "${ANSIBLE_HOME}/.ansible/tmp"; then
+
+    echo "ERROR: Ansible temporary directory is not writable."
+    exit 1
+
+fi
 
 # INFO: Prepare logging
 
