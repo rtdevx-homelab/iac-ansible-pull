@@ -172,7 +172,7 @@ exec /usr/bin/ansible-pull \\
     --directory "${ANSIBLE_DIR}" \\
     --clean \\
     --connection local \\
-    --become \\
+    --inventory localhost, \\
     "${PLAYBOOK}"
 EOF
 
