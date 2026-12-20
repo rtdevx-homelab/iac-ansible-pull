@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 
-# INFO: Usage:
-
-###############################################################################################################
-# sudo apt update && sudo apt install -y curl
-# bash <(curl -fsSL https://raw.githubusercontent.com/rtdevx-homelab/iac-ansible-pull/main/scripts/bootstrap.sh)
+# INFO:
+# Bootstrap Ansible Pull on Ubuntu 24.04 LTS.
 #
-# ! This config is being pulled by cloudinit image - as configured in:
-# ! /mnt/pve/nfs-pve/snippets/user-data.yaml
+# Executed by Terraform remote-exec as root.
 #
-###############################################################################################################
+# Responsibilities:
+#   - Install prerequisites
+#   - Install QEMU Guest Agent
+#   - Configure Ansible Pull
+#   - Install systemd service and timer
+#   - Execute initial configuration
+#
+# Cloud-Init owns:
+#   - Hostname
+#   - Networking
+#   - svc-automation account
+#   - SSH authorized keys
 
 set -Eeuo pipefail
 
@@ -21,57 +28,33 @@ AUTOMATION_USER="svc-automation"
 
 ANSIBLE_HOME="/home/${AUTOMATION_USER}"
 
+ANSIBLE_DIR="${ANSIBLE_HOME}/.ansible/pull"
+
 LOG_FILE="/var/log/ansible-pull.log"
 
-SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILdUfvc58fZMjsRlViSpC8RS7VFHC4bNVy6GAmwjLbnv id_homelab"
+PLAYBOOK="main.yml"
 
-# INFO: Ensure svc-automation user exists
-# NOTE: Bootstrap owns user creation.
 
-echo "Ensuring ${AUTOMATION_USER} user exists..."
+# INFO: Validate execution context
 
-if ! id "${AUTOMATION_USER}" >/dev/null 2>&1; then
+echo "Validating bootstrap environment..."
 
-    useradd \
-        --create-home \
-        --shell /bin/bash \
-        "${AUTOMATION_USER}"
-
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "ERROR: Bootstrap must run as root."
+    exit 1
 fi
 
-# INFO: Configure passwordless sudo
+if ! id "${AUTOMATION_USER}" >/dev/null 2>&1; then
+    echo "ERROR: ${AUTOMATION_USER} does not exist."
+    echo "Cloud-Init must create the account before bootstrap."
+    exit 1
+fi
 
-echo "Configuring sudo access..."
+if [[ ! -d "${ANSIBLE_HOME}" ]]; then
+    echo "ERROR: ${ANSIBLE_HOME} does not exist."
+    exit 1
+fi
 
-cat >"/etc/sudoers.d/${AUTOMATION_USER}" <<EOF
-${AUTOMATION_USER} ALL=(ALL) NOPASSWD:ALL
-EOF
-
-chmod 0440 "/etc/sudoers.d/${AUTOMATION_USER}"
-
-# INFO: Configure SSH access
-# NOTE: Bootstrap owns SSH key configuration.
-
-echo "Configuring SSH access..."
-
-install -d \
-    -o "${AUTOMATION_USER}" \
-    -g "${AUTOMATION_USER}" \
-    -m 0700 \
-    "${ANSIBLE_HOME}/.ssh"
-
-touch "${ANSIBLE_HOME}/.ssh/authorized_keys"
-
-grep -qxF "${SSH_PUBLIC_KEY}" \
-    "${ANSIBLE_HOME}/.ssh/authorized_keys" || \
-    echo "${SSH_PUBLIC_KEY}" >> "${ANSIBLE_HOME}/.ssh/authorized_keys"
-
-chown -R \
-    "${AUTOMATION_USER}:${AUTOMATION_USER}" \
-    "${ANSIBLE_HOME}/.ssh"
-
-chmod 0700 "${ANSIBLE_HOME}/.ssh"
-chmod 0600 "${ANSIBLE_HOME}/.ssh/authorized_keys"
 
 # INFO: Install prerequisites
 
@@ -84,17 +67,40 @@ apt-get update
 apt-get install -y \
     ansible-core \
     git \
-    curl
+    curl \
+    qemu-guest-agent
 
-# INFO: Prepare directories
 
-echo "Preparing directories..."
+# INFO: Enable QEMU Guest Agent
+
+echo "Enabling QEMU Guest Agent..."
+
+systemctl enable --now qemu-guest-agent
+
+
+# INFO: Configure passwordless sudo
+
+echo "Configuring sudo access..."
+
+cat >"/etc/sudoers.d/${AUTOMATION_USER}" <<EOF
+${AUTOMATION_USER} ALL=(ALL) NOPASSWD:ALL
+EOF
+
+chmod 0440 "/etc/sudoers.d/${AUTOMATION_USER}"
+
+visudo -cf "/etc/sudoers.d/${AUTOMATION_USER}"
+
+
+# INFO: Prepare Ansible directories
+
+echo "Preparing Ansible directories..."
 
 install -d \
     -o "${AUTOMATION_USER}" \
     -g "${AUTOMATION_USER}" \
     -m 0755 \
-    "${ANSIBLE_HOME}/.ansible/pull"
+    "${ANSIBLE_DIR}"
+
 
 # INFO: Prepare logging
 
@@ -104,30 +110,39 @@ touch "${LOG_FILE}"
 
 chown "${AUTOMATION_USER}:${AUTOMATION_USER}" "${LOG_FILE}"
 
-chmod 0644 "${LOG_FILE}"
+chmod 0640 "${LOG_FILE}"
 
-# INFO: Create ansible-pull wrapper
-# NOTE: Wrapper provides a stable execution target for systemd.
 
-echo "Creating ansible-pull wrapper..."
+# INFO: Create Ansible Pull wrapper
+
+echo "Creating Ansible Pull wrapper..."
 
 cat >/usr/local/bin/ansible-pull-wrapper <<EOF
 #!/usr/bin/env bash
 
-exec /usr/bin/ansible-pull \
-    --url ${REPO_URL} \
-    --clean
+set -Eeuo pipefail
+
+exec /usr/bin/ansible-pull \\
+    --url "${REPO_URL}" \\
+    --directory "${ANSIBLE_DIR}" \\
+    --clean \\
+    --connection local \\
+    --become \\
+    "${PLAYBOOK}"
 EOF
 
 chmod 0755 /usr/local/bin/ansible-pull-wrapper
 
+
 # INFO: Install systemd service
 
-echo "Installing ansible-pull service..."
+echo "Installing Ansible Pull service..."
 
 cat >/etc/systemd/system/ansible-pull.service <<EOF
 [Unit]
-Description=Ansible Pull
+Description=Ansible Pull Configuration Management
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=oneshot
@@ -140,16 +155,19 @@ ExecStart=/usr/local/bin/ansible-pull-wrapper
 
 StandardOutput=append:${LOG_FILE}
 StandardError=append:${LOG_FILE}
+
+[Install]
+WantedBy=multi-user.target
 EOF
 
-# INFO: Install systemd timer
-# NOTE: Run hourly with a small random delay.
 
-echo "Installing ansible-pull timer..."
+# INFO: Install systemd timer
+
+echo "Installing Ansible Pull timer..."
 
 cat >/etc/systemd/system/ansible-pull.timer <<EOF
 [Unit]
-Description=Run ansible-pull every hour
+Description=Run Ansible Pull hourly
 
 [Timer]
 OnBootSec=5m
@@ -160,21 +178,49 @@ RandomizedDelaySec=5m
 WantedBy=timers.target
 EOF
 
-# INFO: Enable timer
+
+# INFO: Reload systemd
 
 echo "Reloading systemd..."
 
 systemctl daemon-reload
 
+
+# INFO: Validate service configuration
+
+echo "Validating systemd units..."
+
+systemd-analyze verify \
+    /etc/systemd/system/ansible-pull.service \
+    /etc/systemd/system/ansible-pull.timer
+
+
+# INFO: Execute initial configuration
+
+echo "Executing initial Ansible Pull..."
+
+if ! systemctl start ansible-pull.service; then
+
+    echo "ERROR: Initial Ansible Pull failed."
+
+    echo "Last 50 lines of Ansible log:"
+
+    tail -n 50 "${LOG_FILE}"
+
+    exit 1
+
+fi
+
+
+# INFO: Enable timer after successful configuration
+
+echo "Enabling Ansible Pull timer..."
+
 systemctl enable --now ansible-pull.timer
 
-# INFO: Perform initial pull immediately
-# NOTE: Avoid waiting for the first timer interval.
-
-echo "Executing initial ansible-pull..."
-
-systemctl start ansible-pull.service
 
 # INFO: Completion
 
 echo "Bootstrap complete."
+
+systemctl list-timers ansible-pull.timer --no-pager
