@@ -4,13 +4,13 @@ This directory contains `bootstrap.sh`, a repeatable bootstrap for initialising 
 
 ## Quick start
 
-On a server with the `svc-automation` account already provisioned, run the **reviewed, trusted** bootstrap directly from GitHub:
+On a supported Ubuntu-based server, run the **reviewed, trusted** bootstrap directly from GitHub with root privileges:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rtdevx-homelab/iac-ansible-pull/main/scripts/bootstrap.sh | sudo bash
 ```
 
-This one command installs the prerequisites, configures the Ansible Pull service and timer, and executes the initial `main.yml` configuration. **Review scripts before executing them as root**, and use a pinned commit when reproducibility matters. The script assumes that `svc-automation` and its home directory already exist; it does not create them.
+This one command installs the prerequisites, configures the Ansible Pull service and timer, and executes the initial `main.yml` configuration. **Review scripts before executing them as root**, and use a pinned commit when reproducibility matters. The script creates `svc-automation` and its home directory if absent, or reuses the existing account. It does not add SSH public keys.
 
 The script is intentionally small in scope: it prepares the host for self-management, then hands ongoing configuration to Ansible. This README records the reasons behind a few less-obvious safeguards introduced while troubleshooting first-boot provisioning.
 
@@ -23,7 +23,7 @@ The script is intentionally small in scope: it prepares the host for self-manage
 | `bootstrap.sh` | Install prerequisites, prepare Ansible files and permissions, install systemd units and run the initial pull. |
 | Ansible Pull | Apply `main.yml` from Git and handle ongoing host configuration on a systemd timer. |
 
-Bootstrap runs as **root**. On the Terraform path, Terraform first connects using `svc-automation`; for manual execution, an operator invokes the script on the server. The automation account must already exist. Bootstrap does **not** create users or manage SSH public keys. Later timer-triggered runs perform ongoing configuration.
+Bootstrap runs as **root**. On the Terraform path, Cloud-Init creates `svc-automation` and Terraform connects with SSH before bootstrap runs; for manual execution, bootstrap creates the account if needed. Bootstrap does **not** manage SSH public keys. Later timer-triggered runs perform ongoing configuration.
 
 ## Execution
 
@@ -31,8 +31,8 @@ Terraform can retrieve and execute the published bootstrap using `remote-exec`, 
 
 ### Bootstrap sequence
 
-1. Validate root execution and the existing `svc-automation` account/home directory.
-2. Wait for Cloud-Init to complete, reporting recoverable warnings separately from fatal failures.
+1. Validate root execution, then create the `svc-automation` account and home directory if missing (reuse them otherwise).
+2. Wait for Cloud-Init when available and enabled, reporting recoverable warnings separately from fatal failures.
 3. Install `ansible-core`, `git`, `curl` and `qemu-guest-agent` using bounded APT lock waiting.
 4. Enable the QEMU Guest Agent service.
 5. Configure and validate the required `svc-automation` sudo access.
@@ -46,11 +46,11 @@ Terraform can retrieve and execute the published bootstrap using `remote-exec`, 
 
 ### Cloud-Init owns initial access
 
-In the homelab Terraform workflow, Cloud-Init creates `svc-automation`, supplies its SSH public key and configures the static IP address. Bootstrap deliberately avoids duplicating those tasks. For manual execution on another server, arrange the user and SSH access beforehand as appropriate. Bootstrap cannot repair missing initial SSH access.
+In the homelab Terraform workflow, Cloud-Init creates `svc-automation`, supplies its SSH public key and configures the static IP address. Bootstrap reuses that account. For manual execution, bootstrap creates `svc-automation` if needed but does not install an SSH public key. Terraform must have working SSH access before it can invoke bootstrap; manually administered servers must already be accessible to the operator.
 
 ### Wait for Cloud-Init, but inspect degraded completion
 
-`cloud-init status --wait` prevents bootstrap from racing Cloud-Init's first-boot work. A completed run can return status **2** for recoverable issues, which would otherwise terminate a script using `set -e`.
+When Cloud-Init is installed and enabled, `cloud-init status --wait` prevents bootstrap from racing Cloud-Init's first-boot work. A completed run can return status **2** for recoverable issues, which would otherwise terminate a script using `set -e`.
 
 In this environment, `cloud-init status --long` reported `degraded done` with no fatal errors and a Proxmox-generated deprecated `user` directive warning. The bootstrap can report and tolerate this **known warning**; new or different recoverable errors should be reviewed rather than silently ignored.
 
@@ -142,7 +142,7 @@ Common failure clues:
 
 | Symptom | Check |
 |---|---|
-| Terraform cannot SSH | Cloud-Init account and public key, static IP, network reachability and the `id_homelab` private key on the management server. |
+| Terraform cannot SSH | Cloud-Init account and public key, static IP, network reachability and the `id_homelab` private key on the management server. Bootstrap cannot fix connectivity before it runs. |
 | Cloud-Init exits `2` | Review `cloud-init status --long`; distinguish known deprecation warnings from configuration failures. |
 | APT returns `100` / lock message | Identify the active package process and review APT output; do not delete lock files. |
 | `.ansible/tmp` permission denied | Ownership and write permissions on the *parent* `.ansible` directory as well as `tmp`. |
@@ -159,4 +159,4 @@ Common failure clues:
 
 ## Scope
 
-Bootstrap is **not** the long-term configuration-management layer. Host hardening, patch policy, additional packages and workload roles belong in `iac-ansible-pull`. Keep bootstrap changes limited to reliable first-boot handover and document any new failure-handling behaviour here.
+Bootstrap is **not** the long-term configuration-management layer. It deliberately creates `svc-automation` as a reusable standalone-install convenience, while Cloud-Init remains the first-boot account owner in the Terraform workflow. Host hardening, patch policy, additional packages and workload roles belong in `iac-ansible-pull`. Keep bootstrap changes limited to reliable first-boot handover and document any new failure-handling behaviour here.
