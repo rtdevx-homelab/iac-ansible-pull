@@ -1,6 +1,16 @@
 # Ansible Pull Bootstrap
 
-This directory contains `bootstrap.sh`, the one-time bootstrap used to initialise Ansible Pull on Ubuntu 24.04 LTS VMs provisioned through Terraform and Proxmox.
+This directory contains `bootstrap.sh`, a repeatable bootstrap for initialising Ansible Pull on supported Ubuntu-based servers. It can run manually or as part of automated provisioning.
+
+## Quick start
+
+On a server with the `svc-automation` account already provisioned, run the **reviewed, trusted** bootstrap directly from GitHub:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rtdevx-homelab/iac-ansible-pull/main/scripts/bootstrap.sh | sudo bash
+```
+
+This one command installs the prerequisites, configures the Ansible Pull service and timer, and executes the initial `main.yml` configuration. **Review scripts before executing them as root**, and use a pinned commit when reproducibility matters. The script assumes that `svc-automation` and its home directory already exist; it does not create them.
 
 The script is intentionally small in scope: it prepares the host for self-management, then hands ongoing configuration to Ansible. This README records the reasons behind a few less-obvious safeguards introduced while troubleshooting first-boot provisioning.
 
@@ -13,13 +23,11 @@ The script is intentionally small in scope: it prepares the host for self-manage
 | `bootstrap.sh` | Install prerequisites, prepare Ansible files and permissions, install systemd units and run the initial pull. |
 | Ansible Pull | Apply `main.yml` from Git and handle ongoing host configuration on a systemd timer. |
 
-Bootstrap runs as **root** after Terraform has connected using `svc-automation`. It requires the Cloud-Init account to exist and does **not** create users or manage SSH public keys. The initial bootstrap runs on VM creation; later timer-triggered runs perform ongoing configuration.
+Bootstrap runs as **root**. On the Terraform path, Terraform first connects using `svc-automation`; for manual execution, an operator invokes the script on the server. The automation account must already exist. Bootstrap does **not** create users or manage SSH public keys. Later timer-triggered runs perform ongoing configuration.
 
 ## Execution
 
-Terraform retrieves and executes the published bootstrap script on each VM using `remote-exec`. The script must run with root privileges and needs access to Ubuntu package repositories and the Git repository.
-
-To perform a controlled manual test on a **test VM**, obtain the reviewed script and run it as root. Do not execute unreviewed network-delivered scripts as root.
+Terraform can retrieve and execute the published bootstrap using `remote-exec`, or the script can be executed manually using the command above. It requires root privileges and connectivity to package repositories and the Ansible Pull Git repository.
 
 ### Bootstrap sequence
 
@@ -38,7 +46,7 @@ To perform a controlled manual test on a **test VM**, obtain the reviewed script
 
 ### Cloud-Init owns initial access
 
-Terraform's Cloud-Init initialisation creates `svc-automation`, supplies its SSH public key and configures the static IP address. Bootstrap deliberately avoids duplicating those tasks. Since Terraform connects over SSH before bootstrap runs, bootstrap cannot repair missing initial SSH access.
+In the homelab Terraform workflow, Cloud-Init creates `svc-automation`, supplies its SSH public key and configures the static IP address. Bootstrap deliberately avoids duplicating those tasks. For manual execution on another server, arrange the user and SSH access beforehand as appropriate. Bootstrap cannot repair missing initial SSH access.
 
 ### Wait for Cloud-Init, but inspect degraded completion
 
