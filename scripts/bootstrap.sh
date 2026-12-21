@@ -7,7 +7,6 @@
 #
 # Responsibilities:
 # - Install prerequisites
-# - Configure svc-automation SSH access
 # - Install QEMU Guest Agent
 # - Configure Ansible Pull
 # - Install systemd service and timer
@@ -17,8 +16,10 @@
 # - Hostname
 # - Networking
 # - svc-automation account
+# - SSH authorized keys
 
 set -Eeuo pipefail
+
 
 # INFO: Configuration
 
@@ -34,7 +35,6 @@ LOG_FILE="/var/log/ansible-pull.log"
 
 PLAYBOOK="main.yml"
 
-SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILdUfvc58fZMjsRlViSpC8RS7VFHC4bNVy6GAmwjLbnv id_homelab"
 
 # INFO: Validate execution context
 
@@ -56,33 +56,6 @@ if [[ ! -d "${ANSIBLE_HOME}" ]]; then
     exit 1
 fi
 
-# INFO: Configure SSH access
-
-echo "Configuring SSH access..."
-
-install -d \
-    -o "${AUTOMATION_USER}" \
-    -g "${AUTOMATION_USER}" \
-    -m 0700 \
-    "${ANSIBLE_HOME}/.ssh"
-
-touch "${ANSIBLE_HOME}/.ssh/authorized_keys"
-
-if ! grep -qxF "${SSH_PUBLIC_KEY}" \
-    "${ANSIBLE_HOME}/.ssh/authorized_keys"; then
-
-    echo "${SSH_PUBLIC_KEY}" \
-        >> "${ANSIBLE_HOME}/.ssh/authorized_keys"
-
-fi
-
-chown -R \
-    "${AUTOMATION_USER}:${AUTOMATION_USER}" \
-    "${ANSIBLE_HOME}/.ssh"
-
-chmod 0700 "${ANSIBLE_HOME}/.ssh"
-
-chmod 0600 "${ANSIBLE_HOME}/.ssh/authorized_keys"
 
 # INFO: Install prerequisites
 
@@ -98,11 +71,13 @@ apt-get install -y \
     curl \
     qemu-guest-agent
 
+
 # INFO: Enable QEMU Guest Agent
 
 echo "Enabling QEMU Guest Agent..."
 
 systemctl enable --now qemu-guest-agent
+
 
 # INFO: Configure passwordless sudo
 
@@ -115,6 +90,7 @@ EOF
 chmod 0440 "/etc/sudoers.d/${AUTOMATION_USER}"
 
 visudo -cf "/etc/sudoers.d/${AUTOMATION_USER}"
+
 
 # INFO: Prepare Ansible directories
 
@@ -138,6 +114,7 @@ install -d \
     -m 0700 \
     "${ANSIBLE_HOME}/.ansible/tmp"
 
+
 # INFO: Validate permissions
 
 if ! runuser -u "${AUTOMATION_USER}" -- \
@@ -148,6 +125,7 @@ if ! runuser -u "${AUTOMATION_USER}" -- \
 
 fi
 
+
 # INFO: Prepare logging
 
 echo "Preparing log file..."
@@ -157,6 +135,7 @@ touch "${LOG_FILE}"
 chown "${AUTOMATION_USER}:${AUTOMATION_USER}" "${LOG_FILE}"
 
 chmod 0640 "${LOG_FILE}"
+
 
 # INFO: Create Ansible Pull wrapper
 
@@ -177,6 +156,7 @@ exec /usr/bin/ansible-pull \\
 EOF
 
 chmod 0755 /usr/local/bin/ansible-pull-wrapper
+
 
 # INFO: Install systemd service
 
@@ -204,6 +184,7 @@ StandardError=append:${LOG_FILE}
 WantedBy=multi-user.target
 EOF
 
+
 # INFO: Install systemd timer
 
 echo "Installing Ansible Pull timer..."
@@ -221,11 +202,13 @@ RandomizedDelaySec=5m
 WantedBy=timers.target
 EOF
 
+
 # INFO: Reload systemd
 
 echo "Reloading systemd..."
 
 systemctl daemon-reload
+
 
 # INFO: Validate service configuration
 
@@ -234,6 +217,7 @@ echo "Validating systemd units..."
 systemd-analyze verify \
     /etc/systemd/system/ansible-pull.service \
     /etc/systemd/system/ansible-pull.timer
+
 
 # INFO: Execute initial configuration
 
@@ -251,11 +235,13 @@ if ! systemctl start ansible-pull.service; then
 
 fi
 
+
 # INFO: Enable timer after successful configuration
 
 echo "Enabling Ansible Pull timer..."
 
 systemctl enable --now ansible-pull.timer
+
 
 # INFO: Completion
 
