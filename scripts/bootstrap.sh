@@ -58,7 +58,23 @@ fi
 
 echo "Waiting for Cloud-Init..."
 
-cloud-init status --wait
+if cloud-init status --wait; then
+    echo "Cloud-Init completed successfully."
+else
+    rc=$?
+
+    case "${rc}" in
+        2)
+            echo "WARNING: Cloud-Init completed with recoverable errors."
+            cloud-init status --long || true
+            ;;
+        *)
+            echo "ERROR: Cloud-Init failed with exit code ${rc}."
+            cloud-init status --long || true
+            exit "${rc}"
+            ;;
+    esac
+fi
 
 # INFO: Install prerequisites
 
