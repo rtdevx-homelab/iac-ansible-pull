@@ -20,7 +20,6 @@
 
 set -Eeuo pipefail
 
-
 # INFO: Configuration
 
 REPO_URL="https://github.com/rtdevx-homelab/iac-ansible-pull.git"
@@ -34,7 +33,6 @@ ANSIBLE_DIR="${ANSIBLE_HOME}/.ansible/pull"
 LOG_FILE="/var/log/ansible-pull.log"
 
 PLAYBOOK="main.yml"
-
 
 # INFO: Validate execution context
 
@@ -56,6 +54,11 @@ if [[ ! -d "${ANSIBLE_HOME}" ]]; then
     exit 1
 fi
 
+# INFO: Wait for Cloud-Init completion
+
+echo "Waiting for Cloud-Init..."
+
+cloud-init status --wait
 
 # INFO: Install prerequisites
 
@@ -63,21 +66,25 @@ echo "Installing dependencies..."
 
 export DEBIAN_FRONTEND=noninteractive
 
-apt-get update
+APT_LOCK_TIMEOUT=300
 
-apt-get install -y \
+apt-get \
+    -o DPkg::Lock::Timeout="${APT_LOCK_TIMEOUT}" \
+    update
+
+apt-get \
+    -o DPkg::Lock::Timeout="${APT_LOCK_TIMEOUT}" \
+    install -y \
     ansible-core \
     git \
     curl \
     qemu-guest-agent
-
 
 # INFO: Enable QEMU Guest Agent
 
 echo "Enabling QEMU Guest Agent..."
 
 systemctl enable --now qemu-guest-agent
-
 
 # INFO: Configure passwordless sudo
 
@@ -90,7 +97,6 @@ EOF
 chmod 0440 "/etc/sudoers.d/${AUTOMATION_USER}"
 
 visudo -cf "/etc/sudoers.d/${AUTOMATION_USER}"
-
 
 # INFO: Prepare Ansible directories
 
@@ -114,7 +120,6 @@ install -d \
     -m 0700 \
     "${ANSIBLE_HOME}/.ansible/tmp"
 
-
 # INFO: Validate permissions
 
 if ! runuser -u "${AUTOMATION_USER}" -- \
@@ -125,7 +130,6 @@ if ! runuser -u "${AUTOMATION_USER}" -- \
 
 fi
 
-
 # INFO: Prepare logging
 
 echo "Preparing log file..."
@@ -135,7 +139,6 @@ touch "${LOG_FILE}"
 chown "${AUTOMATION_USER}:${AUTOMATION_USER}" "${LOG_FILE}"
 
 chmod 0640 "${LOG_FILE}"
-
 
 # INFO: Create Ansible Pull wrapper
 
@@ -156,7 +159,6 @@ exec /usr/bin/ansible-pull \\
 EOF
 
 chmod 0755 /usr/local/bin/ansible-pull-wrapper
-
 
 # INFO: Install systemd service
 
@@ -184,7 +186,6 @@ StandardError=append:${LOG_FILE}
 WantedBy=multi-user.target
 EOF
 
-
 # INFO: Install systemd timer
 
 echo "Installing Ansible Pull timer..."
@@ -202,13 +203,11 @@ RandomizedDelaySec=5m
 WantedBy=timers.target
 EOF
 
-
 # INFO: Reload systemd
 
 echo "Reloading systemd..."
 
 systemctl daemon-reload
-
 
 # INFO: Validate service configuration
 
@@ -217,7 +216,6 @@ echo "Validating systemd units..."
 systemd-analyze verify \
     /etc/systemd/system/ansible-pull.service \
     /etc/systemd/system/ansible-pull.timer
-
 
 # INFO: Execute initial configuration
 
@@ -235,13 +233,11 @@ if ! systemctl start ansible-pull.service; then
 
 fi
 
-
 # INFO: Enable timer after successful configuration
 
 echo "Enabling Ansible Pull timer..."
 
 systemctl enable --now ansible-pull.timer
-
 
 # INFO: Completion
 
